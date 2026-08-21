@@ -736,7 +736,7 @@ const touchFeedbackLeft = document.getElementById("touch-feedback-left");
 const touchFeedbackRight = document.getElementById("touch-feedback-right");
 
 // -------------------------------------------------------------
-// 3. ゲーム変数 & 物理シミュレーション（平均7秒バランス & 高感度ジャイロ）
+// 3. ゲーム変数 & 物理シミュレーション（同方向直感チルト対応）
 // -------------------------------------------------------------
 let gameState = "READY";
 let startTime = 0;
@@ -756,7 +756,7 @@ let pointerIsDown = false;
 let lastPointerX = null;
 
 // スマホ傾き（ジャイロ）変数
-let initialGamma = null; // 開始時の基準角度
+let initialGamma = null;
 let currentGamma = 0.0;
 let gyroActive = false;
 
@@ -913,7 +913,7 @@ soundToggleBtn.addEventListener("click", (e) => {
 });
 
 // -------------------------------------------------------------
-// 5. スマホジャイロ（超高感度＆ゼロ点補正）
+// 5. スマホジャイロ（同方向直感チルト対応）
 // -------------------------------------------------------------
 async function requestOrientationPermission() {
   if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
@@ -932,9 +932,8 @@ async function requestOrientationPermission() {
 
 function handleOrientation(e) {
   if (e == null || typeof e.gamma !== "number" || isNaN(e.gamma)) return;
-  
   if (initialGamma === null) {
-    initialGamma = e.gamma; // 開始時の傾きをニュートラル位置とする
+    initialGamma = e.gamma;
   }
   currentGamma = e.gamma;
   gyroActive = true;
@@ -945,7 +944,6 @@ function handleOrientation(e) {
 // -------------------------------------------------------------
 function applyImpulse(direction) {
   if (gameState !== "PLAYING") return;
-  // タップした瞬間、しっかり戻る力積
   angularVelocity += direction * 32.0;
   angle += direction * 2.2;
   playSound("tap");
@@ -1087,14 +1085,13 @@ function setupInputEvents() {
 setupInputEvents();
 
 // -------------------------------------------------------------
-// 7. ゲームループ & 平均7秒バランス物理演算
+// 7. ゲームループ & 同方向チルト対応の直感物理演算
 // -------------------------------------------------------------
 let lastTimestamp = 0;
 let wobbleSoundTimer = 0;
 
 function resetGame() {
   gameState = "READY";
-  // 初速と初期角度を自然な値に設定
   const startDir = Math.random() < 0.5 ? -1.0 : 1.0;
   angle = startDir * 2.8;
   angularVelocity = startDir * 7.0;
@@ -1183,9 +1180,6 @@ function gameLoop(timestamp) {
   if (isNaN(angle)) angle = 2.8;
   if (isNaN(angularVelocity)) angularVelocity = 7.0;
 
-  // 難易度カーブ（平均7秒で白熱・脱落しやすい絶妙なスケーリング）
-  // 0〜4秒: コントロールしやすく爽快
-  // 5〜8秒: 揺れが急速に増して緊張感MAX（平均7秒前後で倒れる）
   const difficulty = 1.0 + Math.pow(elapsedTime, 0.95) * 0.14;
 
   // 1. 倒れる重力トルク
@@ -1193,25 +1187,26 @@ function gameLoop(timestamp) {
   const fallSign = angle >= 0 ? 1.0 : -1.0;
   const gravityTorque = Math.sin(rad) * (160.0 * difficulty) + fallSign * (12.0 * difficulty);
 
-  // 2. 机のランダムな振動・外乱（時間とともに複雑に揺れる）
+  // 2. 机の振動外乱
   const noiseMagnitude = (Math.sin(timestamp * 0.007) * 4.5 + Math.cos(timestamp * 0.014) * 3.5);
   const noise = noiseMagnitude * difficulty;
 
   // 3. プレイヤー入力
   let playerTorque = 0.0;
 
-  // (A) ボタン / 長押し
+  // (A) ボタン / タップ
   if (isPressingLeft) playerTorque -= 240.0 * difficulty;
   if (isPressingRight) playerTorque += 240.0 * difficulty;
 
-  // (B) スマホジャイロ（超高感度＆ゼロ点追従）
+  // (B) スマホジャイロ（【ご要望対応】鉛筆が傾く方向と一緒にスマホを傾けると立て直せる直感チルト！）
   if (gyroActive && initialGamma !== null && typeof currentGamma === "number" && !isNaN(currentGamma)) {
-    // ニュートラル位置からの差分
     let deltaGamma = currentGamma - initialGamma;
-    // デッドゾーンは最小限（0.3度）にして高感度に
     if (Math.abs(deltaGamma) > 0.3) {
-      // 傾けた方向と逆向きに強力な戻しトルクを発生（係数 24.0）
-      playerTorque -= deltaGamma * 24.0;
+      // 鉛筆が右に倒れそうな時にスマホを右に傾ける（deltaGamma > 0）と、
+      // 鉛筆を左に戻す力（playerTorque < 0）がダイレクトに加わり立て直せる！
+      // 鉛筆が左に倒れそうな時にスマホを左に傾ける（deltaGamma < 0）と、
+      // 鉛筆を右に戻す力（playerTorque > 0）がダイレクトに加わり立て直せる！
+      playerTorque -= deltaGamma * 28.0;
     }
   }
 
