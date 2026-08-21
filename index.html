@@ -47,6 +47,36 @@
       border-right: 3px solid #222;
     }
 
+    /* 右上アイコン群（常時押せるように最前面 z-index: 70） */
+    .top-icons-bar {
+      position: absolute;
+      top: 14px;
+      right: 14px;
+      z-index: 70;
+      display: flex;
+      gap: 8px;
+      pointer-events: auto;
+    }
+
+    .icon-circle-btn {
+      background: #fff;
+      border: 2px solid #111;
+      box-shadow: 2px 2px 0px #111;
+      border-radius: 50%;
+      width: 36px;
+      height: 36px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    .icon-circle-btn:active {
+      transform: translate(2px, 2px);
+      box-shadow: 0px 0px 0px #111;
+    }
+
     /* 上部情報パネル */
     #header-hud {
       position: relative;
@@ -117,30 +147,6 @@
       width: 0%;
       background: #e74c3c;
       transition: width 0.05s;
-    }
-
-    /* 音量ボタン */
-    #sound-toggle-btn {
-      position: absolute;
-      top: 14px;
-      right: 14px;
-      z-index: 25;
-      background: #fff;
-      border: 2px solid #111;
-      box-shadow: 2px 2px 0px #111;
-      border-radius: 4px;
-      width: 34px;
-      height: 34px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: 15px;
-      cursor: pointer;
-      pointer-events: auto;
-    }
-    #sound-toggle-btn:active {
-      transform: translate(2px, 2px);
-      box-shadow: 0px 0px 0px #111;
     }
 
     /* メインステージ */
@@ -306,7 +312,7 @@
       opacity: 1;
     }
 
-    /* モーダル */
+    /* モーダル共通（z-index: 50） */
     .modal-overlay {
       position: absolute;
       top: 0; left: 0; right: 0; bottom: 0;
@@ -321,6 +327,11 @@
 
     .modal-overlay.hidden {
       display: none !important;
+    }
+
+    /* 設定モーダルは最前面（z-index: 80） */
+    #settings-modal {
+      z-index: 80;
     }
 
     .modal-box {
@@ -427,6 +438,31 @@
       background: #fff9db;
     }
 
+    /* 感度スライダースタイル */
+    .slider-container {
+      width: 100%;
+      background: #f8fafc;
+      border: 2px solid #000;
+      padding: 12px 14px;
+      border-radius: 4px;
+    }
+
+    .sensitivity-range-input {
+      width: 100%;
+      height: 8px;
+      accent-color: #ff5e57;
+      cursor: pointer;
+    }
+
+    .slider-labels {
+      display: flex;
+      justify-content: space-between;
+      font-size: 12px;
+      font-weight: bold;
+      margin-top: 8px;
+      color: #333;
+    }
+
     /* リザルト画面 */
     .result-score-box {
       background: #fff9db;
@@ -525,8 +561,11 @@
 <body>
 
 <div id="game-wrapper">
-  <!-- 音声ON/OFF -->
-  <button id="sound-toggle-btn" title="音のON/OFF">🔊</button>
+  <!-- 右上アイコン群（常時押せるように z-index: 70） -->
+  <div class="top-icons-bar">
+    <button id="settings-toggle-btn" class="icon-circle-btn" title="感度設定">⚙️</button>
+    <button id="sound-toggle-btn" class="icon-circle-btn" title="音のON/OFF">🔊</button>
+  </div>
 
   <!-- 上部情報パネル -->
   <div id="header-hud">
@@ -623,6 +662,22 @@
     </div>
   </div>
 
+  <!-- 感度設定モーダル（最前面 z-index: 80） -->
+  <div id="settings-modal" class="modal-overlay hidden">
+    <div class="modal-box">
+      <div class="game-message">感度をかえる</div>
+      <div class="slider-container">
+        <input type="range" id="sensitivity-slider" class="sensitivity-range-input" min="0.2" max="2.5" step="0.05" value="0.75">
+        <div class="slider-labels">
+          <span>よわい</span>
+          <span>ふつう</span>
+          <span>つよい</span>
+        </div>
+      </div>
+      <button id="close-settings-btn" class="btn-sub">とじる</button>
+    </div>
+  </div>
+
   <!-- ランキング一覧モーダル -->
   <div id="ranking-modal" class="modal-overlay hidden">
     <div class="modal-box" style="max-width: 370px;">
@@ -700,6 +755,7 @@ const pencilShadow = document.getElementById("pencil-shadow");
 const sweatEffect = document.getElementById("sweat-effect");
 const stage = document.getElementById("stage");
 const soundToggleBtn = document.getElementById("sound-toggle-btn");
+const settingsToggleBtn = document.getElementById("settings-toggle-btn");
 
 const btnTiltLeft = document.getElementById("btn-tilt-left");
 const btnTiltRight = document.getElementById("btn-tilt-right");
@@ -721,6 +777,10 @@ const nicknameInput = document.getElementById("nickname-input");
 const submitNameBtn = document.getElementById("submit-name-btn");
 const cancelNameBtn = document.getElementById("cancel-name-btn");
 
+const settingsModal = document.getElementById("settings-modal");
+const sensitivitySlider = document.getElementById("sensitivity-slider");
+const closeSettingsBtn = document.getElementById("close-settings-btn");
+
 const rankingModal = document.getElementById("ranking-modal");
 const rankingTableBody = document.getElementById("ranking-table-body");
 const closeRankingBtn = document.getElementById("close-ranking-btn");
@@ -736,7 +796,7 @@ const touchFeedbackLeft = document.getElementById("touch-feedback-left");
 const touchFeedbackRight = document.getElementById("touch-feedback-right");
 
 // -------------------------------------------------------------
-// 3. ゲーム変数 & 物理シミュレーション（同方向直感チルト対応）
+// 3. ゲーム変数 & 物理シミュレーション & 感度設定
 // -------------------------------------------------------------
 let gameState = "READY";
 let startTime = 0;
@@ -745,6 +805,11 @@ let currentTitle = "居眠り常習犯（秒殺）";
 let bestTime = parseFloat(localStorage.getItem("pencil_balance_best") || "0");
 if (isNaN(bestTime)) bestTime = 0;
 bestDisplay.textContent = bestTime.toFixed(2) + "秒";
+
+// 感度倍率（デフォルト 0.75）
+let sensitivityMultiplier = parseFloat(localStorage.getItem("pencil_sensitivity") || "0.75");
+if (isNaN(sensitivityMultiplier) || sensitivityMultiplier <= 0) sensitivityMultiplier = 0.75;
+sensitivitySlider.value = sensitivityMultiplier.toString();
 
 let angle = 0.0;
 let angularVelocity = 0.0;
@@ -755,10 +820,11 @@ let isPressingRight = false;
 let pointerIsDown = false;
 let lastPointerX = null;
 
-// スマホ傾き（ジャイロ）変数
 let initialGamma = null;
 let currentGamma = 0.0;
 let gyroActive = false;
+let isPaused = false;
+let pauseStartTime = 0;
 
 let soundEnabled = true;
 let audioCtx = null;
@@ -912,8 +978,42 @@ soundToggleBtn.addEventListener("click", (e) => {
   if (soundEnabled) playSound("click");
 });
 
+// 常時押せる設定ボタン
+settingsToggleBtn.addEventListener("click", (e) => {
+  e.stopPropagation();
+  playSound("click");
+
+  // プレイ中ならポーズ状態にする
+  if (gameState === "PLAYING" && !isPaused) {
+    isPaused = true;
+    pauseStartTime = performance.now();
+  }
+
+  settingsModal.classList.remove("hidden");
+});
+
+sensitivitySlider.addEventListener("input", (e) => {
+  sensitivityMultiplier = parseFloat(e.target.value);
+  localStorage.setItem("pencil_sensitivity", sensitivityMultiplier.toString());
+});
+
+closeSettingsBtn.addEventListener("click", (e) => {
+  e.stopPropagation();
+  playSound("click");
+  settingsModal.classList.add("hidden");
+
+  // ポーズ解除
+  if (gameState === "PLAYING" && isPaused) {
+    const pauseDuration = performance.now() - pauseStartTime;
+    startTime += pauseDuration;
+    lastTimestamp = performance.now();
+    isPaused = false;
+    requestAnimationFrame(gameLoop);
+  }
+});
+
 // -------------------------------------------------------------
-// 5. スマホジャイロ（同方向直感チルト対応）
+// 5. スマホジャイロ
 // -------------------------------------------------------------
 async function requestOrientationPermission() {
   if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
@@ -943,7 +1043,7 @@ function handleOrientation(e) {
 // 6. 入力操作
 // -------------------------------------------------------------
 function applyImpulse(direction) {
-  if (gameState !== "PLAYING") return;
+  if (gameState !== "PLAYING" || isPaused) return;
   angularVelocity += direction * 32.0;
   angle += direction * 2.2;
   playSound("tap");
@@ -999,7 +1099,7 @@ function setupInputEvents() {
 
     const centerX = rect.width / 2;
 
-    if (gameState === "PLAYING") {
+    if (gameState === "PLAYING" && !isPaused) {
       if (x < centerX) {
         isPressingLeft = true;
         isPressingRight = false;
@@ -1017,7 +1117,7 @@ function setupInputEvents() {
   };
 
   const onPointerMove = (e) => {
-    if (!pointerIsDown || gameState !== "PLAYING") return;
+    if (!pointerIsDown || gameState !== "PLAYING" || isPaused) return;
     const rect = gameWrapper.getBoundingClientRect();
     const clientX = e.clientX !== undefined ? e.clientX : (e.touches && e.touches[0] ? e.touches[0].clientX : 0);
     const x = clientX - rect.left;
@@ -1058,7 +1158,7 @@ function setupInputEvents() {
   window.addEventListener("pointercancel", onPointerUp);
 
   window.addEventListener("keydown", (e) => {
-    if (gameState !== "PLAYING") return;
+    if (gameState !== "PLAYING" || isPaused) return;
     if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") {
       if (!isPressingLeft) applyImpulse(-1);
       isPressingLeft = true;
@@ -1085,7 +1185,7 @@ function setupInputEvents() {
 setupInputEvents();
 
 // -------------------------------------------------------------
-// 7. ゲームループ & 同方向チルト対応の直感物理演算
+// 7. ゲームループ & 物理更新
 // -------------------------------------------------------------
 let lastTimestamp = 0;
 let wobbleSoundTimer = 0;
@@ -1099,6 +1199,7 @@ function resetGame() {
   initialGamma = null;
   currentGamma = 0.0;
   gyroActive = false;
+  isPaused = false;
   pointerIsDown = false;
   isPressingLeft = false;
   isPressingRight = false;
@@ -1126,6 +1227,7 @@ function startGame() {
   startModal.classList.add("hidden");
   resultModal.classList.add("hidden");
   nameModal.classList.add("hidden");
+  settingsModal.classList.add("hidden");
   rankingModal.classList.add("hidden");
   titlesModal.classList.add("hidden");
 
@@ -1167,7 +1269,7 @@ function gameOver() {
 }
 
 function gameLoop(timestamp) {
-  if (gameState !== "PLAYING") return;
+  if (gameState !== "PLAYING" || isPaused) return;
 
   let dt = (timestamp - lastTimestamp) / 1000;
   if (isNaN(dt) || dt <= 0 || dt > 0.05) dt = 0.016;
@@ -1194,19 +1296,15 @@ function gameLoop(timestamp) {
   // 3. プレイヤー入力
   let playerTorque = 0.0;
 
-  // (A) ボタン / タップ
   if (isPressingLeft) playerTorque -= 240.0 * difficulty;
   if (isPressingRight) playerTorque += 240.0 * difficulty;
 
-  // (B) スマホジャイロ（【ご要望対応】鉛筆が傾く方向と一緒にスマホを傾けると立て直せる直感チルト！）
+  // (B) スマホジャイロ
   if (gyroActive && initialGamma !== null && typeof currentGamma === "number" && !isNaN(currentGamma)) {
     let deltaGamma = currentGamma - initialGamma;
     if (Math.abs(deltaGamma) > 0.3) {
-      // 鉛筆が右に倒れそうな時にスマホを右に傾ける（deltaGamma > 0）と、
-      // 鉛筆を左に戻す力（playerTorque < 0）がダイレクトに加わり立て直せる！
-      // 鉛筆が左に倒れそうな時にスマホを左に傾ける（deltaGamma < 0）と、
-      // 鉛筆を右に戻す力（playerTorque > 0）がダイレクトに加わり立て直せる！
-      playerTorque -= deltaGamma * 28.0;
+      const gyroForce = 12.0 * sensitivityMultiplier;
+      playerTorque += deltaGamma * gyroForce;
     }
   }
 
