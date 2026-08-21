@@ -27,7 +27,7 @@
       color: #111;
     }
 
-    /* ゲーム枠（個人開発・手作り感のある素朴な木製机） */
+    /* ゲーム枠 */
     #game-wrapper {
       position: relative;
       width: 100%;
@@ -602,7 +602,6 @@
       </div>
 
       <div class="result-btn-col">
-        <!-- 要件：ランキングへGOボタン -->
         <button id="retry-btn" class="btn-main">まだやる？</button>
         <button id="go-ranking-btn" class="btn-ranking">ランキングへGO</button>
         <a id="share-btn" class="btn-sub" href="#" target="_blank" rel="noopener noreferrer">𝕏 で結果をつぶやく</a>
@@ -611,7 +610,7 @@
     </div>
   </div>
 
-  <!-- ニックネーム入力ポップアップ（要件：「ニックネームは？」） -->
+  <!-- ニックネーム入力ポップアップ -->
   <div id="name-modal" class="modal-overlay hidden">
     <div class="modal-box">
       <div class="game-message">ニックネームは？</div>
@@ -619,7 +618,7 @@
       <div style="font-size: 11px; color: #666; width: 100%; text-align: center;">
         ※ 自己ベスト記録がランキングに登録されます。
       </div>
-      <button id="submit-name-btn" class="btn-ranking">登録してランキングを見る！</button>
+      <button id="submit-name-btn" class="btn-ranking">登録してランキングを見る</button>
       <button id="cancel-name-btn" class="btn-sub">もどる</button>
     </div>
   </div>
@@ -627,7 +626,7 @@
   <!-- ランキング一覧モーダル -->
   <div id="ranking-modal" class="modal-overlay hidden">
     <div class="modal-box" style="max-width: 370px;">
-      <div class="game-message" style="font-size: 18px;">全国ランキング</div>
+      <div class="game-message" style="font-size: 18px;">🏆 全国ランキング</div>
       <div class="ranking-table-wrap">
         <table class="ranking-table">
           <thead>
@@ -644,8 +643,8 @@
         </table>
       </div>
       <div style="display: flex; gap: 8px; width: 100%;">
-        <button id="close-ranking-btn" class="btn-main" style="font-size: 16px; padding: 10px;">もう一回あそぶ</button>
-        <button id="back-ranking-btn" class="btn-sub" style="font-size: 14px; padding: 10px; width: 40%;">とじる</button>
+        <button id="close-ranking-btn" class="btn-main" style="font-size: 16px; padding: 10px;">もう一回遊ぶ</button>
+        <button id="back-ranking-btn" class="btn-sub" style="font-size: 14px; padding: 10px; width: 40%;">閉じる</button>
       </div>
     </div>
   </div>
@@ -653,9 +652,9 @@
   <!-- 称号一覧モーダル -->
   <div id="titles-modal" class="modal-overlay hidden">
     <div class="modal-box">
-      <div class="game-message" style="font-size: 16px;">称号たち</div>
+      <div class="game-message" style="font-size: 16px;">称号一覧 (comment.txt)</div>
       <div id="titles-list-content" class="titles-list"></div>
-      <button id="close-titles-btn" class="btn-sub">とじる</button>
+      <button id="close-titles-btn" class="btn-sub">閉じる</button>
     </div>
   </div>
 </div>
@@ -737,11 +736,12 @@ const touchFeedbackLeft = document.getElementById("touch-feedback-left");
 const touchFeedbackRight = document.getElementById("touch-feedback-right");
 
 // -------------------------------------------------------------
-// 3. ゲーム変数 & 物理シミュレーション
+// 3. ゲーム変数 & 物理シミュレーション（平均7秒バランス & 高感度ジャイロ）
 // -------------------------------------------------------------
 let gameState = "READY";
 let startTime = 0;
 let elapsedTime = 0;
+let currentTitle = "居眠り常習犯（秒殺）";
 let bestTime = parseFloat(localStorage.getItem("pencil_balance_best") || "0");
 if (isNaN(bestTime)) bestTime = 0;
 bestDisplay.textContent = bestTime.toFixed(2) + "秒";
@@ -754,7 +754,10 @@ let isPressingLeft = false;
 let isPressingRight = false;
 let pointerIsDown = false;
 let lastPointerX = null;
-let gyroGamma = 0.0;
+
+// スマホ傾き（ジャイロ）変数
+let initialGamma = null; // 開始時の基準角度
+let currentGamma = 0.0;
 let gyroActive = false;
 
 let soundEnabled = true;
@@ -910,24 +913,30 @@ soundToggleBtn.addEventListener("click", (e) => {
 });
 
 // -------------------------------------------------------------
-// 5. ジャイロ
+// 5. スマホジャイロ（超高感度＆ゼロ点補正）
 // -------------------------------------------------------------
 async function requestOrientationPermission() {
   if (typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function") {
     try {
       const state = await DeviceOrientationEvent.requestPermission();
       if (state === "granted") {
-        window.addEventListener("deviceorientation", handleOrientation);
+        window.addEventListener("deviceorientation", handleOrientation, true);
       }
-    } catch (e) {}
+    } catch (e) {
+      console.warn("DeviceOrientation error:", e);
+    }
   } else {
-    window.addEventListener("deviceorientation", handleOrientation);
+    window.addEventListener("deviceorientation", handleOrientation, true);
   }
 }
 
 function handleOrientation(e) {
   if (e == null || typeof e.gamma !== "number" || isNaN(e.gamma)) return;
-  gyroGamma = Number(e.gamma);
+  
+  if (initialGamma === null) {
+    initialGamma = e.gamma; // 開始時の傾きをニュートラル位置とする
+  }
+  currentGamma = e.gamma;
   gyroActive = true;
 }
 
@@ -936,8 +945,9 @@ function handleOrientation(e) {
 // -------------------------------------------------------------
 function applyImpulse(direction) {
   if (gameState !== "PLAYING") return;
-  angularVelocity += direction * 36.0;
-  angle += direction * 2.8;
+  // タップした瞬間、しっかり戻る力積
+  angularVelocity += direction * 32.0;
+  angle += direction * 2.2;
   playSound("tap");
 }
 
@@ -1016,8 +1026,8 @@ function setupInputEvents() {
     
     if (lastPointerX !== null && typeof x === "number" && !isNaN(x)) {
       const deltaX = x - lastPointerX;
-      angularVelocity += deltaX * 2.2;
-      angle += deltaX * 0.28;
+      angularVelocity += deltaX * 2.0;
+      angle += deltaX * 0.22;
     }
     lastPointerX = x;
 
@@ -1077,18 +1087,20 @@ function setupInputEvents() {
 setupInputEvents();
 
 // -------------------------------------------------------------
-// 7. ゲームループ & 物理更新
+// 7. ゲームループ & 平均7秒バランス物理演算
 // -------------------------------------------------------------
 let lastTimestamp = 0;
 let wobbleSoundTimer = 0;
 
 function resetGame() {
   gameState = "READY";
+  // 初速と初期角度を自然な値に設定
   const startDir = Math.random() < 0.5 ? -1.0 : 1.0;
-  angle = startDir * 3.0;
-  angularVelocity = startDir * 12.0;
+  angle = startDir * 2.8;
+  angularVelocity = startDir * 7.0;
 
-  gyroGamma = 0.0;
+  initialGamma = null;
+  currentGamma = 0.0;
   gyroActive = false;
   pointerIsDown = false;
   isPressingLeft = false;
@@ -1135,8 +1147,9 @@ function gameOver() {
 
   const finalTimeStr = elapsedTime.toFixed(2);
   resultTime.textContent = finalTimeStr + "秒";
-  const title = getTitleForScore(elapsedTime);
-  resultTitle.textContent = title;
+  
+  currentTitle = getTitleForScore(elapsedTime);
+  resultTitle.textContent = currentTitle;
 
   if (elapsedTime > bestTime) {
     bestTime = elapsedTime;
@@ -1147,7 +1160,7 @@ function gameOver() {
     newRecordBadge.style.display = "none";
   }
 
-  const shareText = "【鉛筆バランス】\n鉛筆を立てて【" + finalTimeStr + "秒】耐えた！\n獲得称号：『" + title + "』\n#鉛筆バランス";
+  const shareText = "【鉛筆バランス】\n鉛筆を立てて【" + finalTimeStr + "秒】耐えた！\n獲得称号：『" + currentTitle + "』\n#鉛筆バランス";
   const shareUrl = "https://twitter.com/intent/tweet?text=" + encodeURIComponent(shareText);
   shareBtn.setAttribute("href", shareUrl);
 
@@ -1167,41 +1180,59 @@ function gameLoop(timestamp) {
   if (isNaN(elapsedTime)) elapsedTime = 0;
   timerDisplay.textContent = elapsedTime.toFixed(2);
 
-  if (isNaN(angle)) angle = 3.0;
-  if (isNaN(angularVelocity)) angularVelocity = 10.0;
+  if (isNaN(angle)) angle = 2.8;
+  if (isNaN(angularVelocity)) angularVelocity = 7.0;
 
-  const difficulty = 1.0 + Math.pow(elapsedTime, 0.85) * 0.15;
+  // 難易度カーブ（平均7秒で白熱・脱落しやすい絶妙なスケーリング）
+  // 0〜4秒: コントロールしやすく爽快
+  // 5〜8秒: 揺れが急速に増して緊張感MAX（平均7秒前後で倒れる）
+  const difficulty = 1.0 + Math.pow(elapsedTime, 0.95) * 0.14;
 
+  // 1. 倒れる重力トルク
   const rad = (angle * Math.PI) / 180;
   const fallSign = angle >= 0 ? 1.0 : -1.0;
-  const gravityTorque = Math.sin(rad) * (250.0 * difficulty) + fallSign * (20.0 * difficulty);
+  const gravityTorque = Math.sin(rad) * (160.0 * difficulty) + fallSign * (12.0 * difficulty);
 
-  const noise = (Math.sin(timestamp * 0.009) * 4.0 + Math.cos(timestamp * 0.017) * 3.0) * difficulty;
+  // 2. 机のランダムな振動・外乱（時間とともに複雑に揺れる）
+  const noiseMagnitude = (Math.sin(timestamp * 0.007) * 4.5 + Math.cos(timestamp * 0.014) * 3.5);
+  const noise = noiseMagnitude * difficulty;
 
+  // 3. プレイヤー入力
   let playerTorque = 0.0;
-  if (isPressingLeft) playerTorque -= 280.0 * difficulty;
-  if (isPressingRight) playerTorque += 280.0 * difficulty;
 
-  if (gyroActive && typeof gyroGamma === "number" && !isNaN(gyroGamma) && Math.abs(gyroGamma) > 1.5) {
-    playerTorque -= gyroGamma * 5.0;
+  // (A) ボタン / 長押し
+  if (isPressingLeft) playerTorque -= 240.0 * difficulty;
+  if (isPressingRight) playerTorque += 240.0 * difficulty;
+
+  // (B) スマホジャイロ（超高感度＆ゼロ点追従）
+  if (gyroActive && initialGamma !== null && typeof currentGamma === "number" && !isNaN(currentGamma)) {
+    // ニュートラル位置からの差分
+    let deltaGamma = currentGamma - initialGamma;
+    // デッドゾーンは最小限（0.3度）にして高感度に
+    if (Math.abs(deltaGamma) > 0.3) {
+      // 傾けた方向と逆向きに強力な戻しトルクを発生（係数 24.0）
+      playerTorque -= deltaGamma * 24.0;
+    }
   }
 
+  // 4. 物理更新
   const totalTorque = gravityTorque + noise + playerTorque;
   angularVelocity += totalTorque * dt;
-  angularVelocity *= Math.pow(0.982, dt * 60);
+  angularVelocity *= Math.pow(0.984, dt * 60);
 
   angle += angularVelocity * dt;
 
+  // 5. 危険度・プルプル演出
   const absAngle = Math.abs(angle);
   const dangerRatio = Math.min(absAngle / angleThreshold, 1.0);
   dangerBar.style.width = (dangerRatio * 100).toFixed(1) + "%";
   angleDisplay.textContent = "傾き: " + angle.toFixed(1) + "°";
 
   let jitter = 0.0;
-  if (absAngle > 15.0) {
-    const jitterMagnitude = (absAngle - 15.0) * 0.18 * (1.0 + Math.random() * 0.8);
+  if (absAngle > 14.0) {
+    const jitterMagnitude = (absAngle - 14.0) * 0.16 * (1.0 + Math.random() * 0.8);
     jitter = (Math.random() - 0.5) * jitterMagnitude * 2.0;
-    sweatEffect.style.opacity = Math.min((absAngle - 15.0) / 25.0, 1.0).toString();
+    sweatEffect.style.opacity = Math.min((absAngle - 14.0) / 22.0, 1.0).toString();
 
     wobbleSoundTimer += dt;
     if (wobbleSoundTimer > (0.2 - dangerRatio * 0.12)) {
@@ -1227,7 +1258,7 @@ function gameLoop(timestamp) {
 }
 
 // -------------------------------------------------------------
-// 8. オンラインランキング機能 (XSS対策 & 自己ベスト管理)
+// 8. オンラインランキング機能
 // -------------------------------------------------------------
 function escapeHTML(str) {
   return String(str)
@@ -1244,7 +1275,6 @@ async function fetchRankings() {
     if (!res.ok) throw new Error("Fetch failed");
     return await res.json();
   } catch (e) {
-    // ローカルストレージフォールバック
     console.warn("API取得不可のためローカルデータ使用:", e.message);
     const local = JSON.parse(localStorage.getItem("pencil_local_rankings") || "[]");
     return local;
@@ -1265,7 +1295,7 @@ async function submitScore(name, score, title) {
     let local = JSON.parse(localStorage.getItem("pencil_local_rankings") || "[]");
     const existingIdx = local.findIndex(r => r.name === name);
     if (existingIdx !== -1) {
-      if (score > local[existingIdx].score) {
+      if (score >= local[existingIdx].score) {
         local[existingIdx].score = score;
         local[existingIdx].title = title;
       }
@@ -1311,7 +1341,6 @@ goRankingBtn.addEventListener("click", (e) => {
   e.stopPropagation();
   playSound("click");
   resultModal.classList.add("hidden");
-  // ニックネーム入力モーダルを開く
   nicknameInput.value = myRegisteredName || "";
   nameModal.classList.remove("hidden");
   setTimeout(() => nicknameInput.focus(), 50);
@@ -1326,11 +1355,9 @@ async function handleNameSubmit() {
   myRegisteredName = name;
   localStorage.setItem("pencil_player_name", name);
 
-  // 自己ベスト記録を使用（現在のベストスコア）
-  const scoreToSubmit = Math.max(bestTime, elapsedTime);
-  const titleToSubmit = getTitleForScore(scoreToSubmit);
+  const scoreToSubmit = elapsedTime;
+  const titleToSubmit = currentTitle || getTitleForScore(scoreToSubmit);
 
-  // 無駄な承認アラートを出さず、直接ランキング画面へ遷移！
   nameModal.classList.add("hidden");
   rankingModal.classList.remove("hidden");
   rankingTableBody.innerHTML = "<tr><td colspan='4' style='text-align:center; padding: 14px;'>読み込み中...</td></tr>";
